@@ -27,3 +27,21 @@ jobs:
           make migrate
       - name: Testes pgTAP
         run: make test
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Teste de concorrência (10 rodadas seguidas, 50 workers × 10 contas)
+        run: |
+          pip install -q -r requirements.txt
+          for i in $(seq 1 10); do
+            echo "::group::rodada $i"
+            python bench/concurrency_test.py --workers 50 --accounts 10 --seconds 6
+            echo "::endgroup::"
+          done
+      - name: Benchmark curto (pgbench)
+        run: |
+          psql "$DATABASE_URL" -X -q -f bench/setup_pgbench.sql
+          # pgbench roda dentro do container (o runner não tem o binário)
+          docker compose cp bench/post_entry.pgbench postgres:/tmp/post_entry.pgbench
+          docker compose exec -T postgres pgbench -U postgres -d ledgerline -n \
+            -f /tmp/post_entry.pgbench -c 8 -j 2 -T 15 | tee -a "$GITHUB_STEP_SUMMARY"
