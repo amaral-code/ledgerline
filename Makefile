@@ -1,6 +1,8 @@
 SHELL := /bin/bash
 DATABASE_URL ?= postgres://postgres:postgres@localhost:5432/ledgerline?sslmode=disable
 DBMATE := dbmate --url "$(DATABASE_URL)" --migrations-dir db/migrations --no-dump-schema
+# pg_prove não aceita query string na URL: usa a URL sem "?..."
+TEST_URL := $(firstword $(subst ?, ,$(DATABASE_URL)))
 PSQL := psql "$(DATABASE_URL)" -X -q -v ON_ERROR_STOP=1
 
 .PHONY: up down migrate rollback functions db reset test
@@ -26,4 +28,4 @@ reset:         ## apaga e recria o banco do zero
 	$(DBMATE) drop; $(MAKE) db
 
 test: db       ## testes pgTAP
-	pg_prove --dbname "$(DATABASE_URL)" --ext .sql -r db/tests
+	pg_prove --dbname "$(TEST_URL)" --ext .sql -r db/tests
