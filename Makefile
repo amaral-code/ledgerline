@@ -43,4 +43,4 @@ test-api:      ## testes de integração da API contra o banco local
 	cd api && APP_DATABASE_URL="$(APP_DATABASE_URL)" python -m pytest -q
 
 load:          ## carga k6 na API (precisa de `make api` rodando)
-	K6_NO_USAGE_REPORT=true k6 run -e BASE_URL=http://localhost:8000 bench/k6/transfers.js
+	K6_NO_USAGE_REPORT=true k6 run -e BASE_URL=http://localhost:8000 -e RATE=$(or $(RATE),300) bench/k6/transfers.js

@@ -90,12 +90,37 @@ COMMIT;
 | App não escreve direto nas tabelas | `app_rw` só tem `SELECT` + `EXECUTE`; funções `SECURITY DEFINER` |
 | Requisição repetida não duplica | `idempotency_keys` com hash do payload (`LG409` se mudar) |
 
+## Usando (HTTP)
+
+A API ([`api/`](api/)) é uma camada fina: cada rota chama uma função `ledger.*` numa transação do tenant e
+traduz o SQLSTATE em status HTTP ([ADR 0004](docs/adr/0004-thin-api-sqlstate-mapping.md)).
+
+| Rota | Função | Erros |
+|---|---|---|
+| `POST /accounts` | `open_account` (idempotente por `code`) | 409 se o code existe com outros atributos |
+| `POST /entries` + `Idempotency-Key` | `post_entry` | 422 desbalanceado/sem saldo · 409 chave reutilizada · 404 conta |
+| `POST /entries/{id}/reverse` | `reverse_entry` | 404 · 409 já estornado |
+| `GET /accounts/{id}/balance?at=` | `balance_at` | 404 (inclusive conta de outro tenant) |
+| `GET /accounts/{id}/statement?from=&to=` | `account_statement` (saldo corrente com `sum() OVER`) | |
+| `GET /reports/trial-balance?at=` | `trial_balance` (débitos = créditos por moeda) | |
+| `GET /reports/reconciliation` | `reconcile_balances` (snapshot e saldo vs soma dos postings) | |
+
+```bash
+curl -s -X POST localhost:8000/entries \
+  -H 'X-Tenant-Id: 00000000-0000-0000-0000-0000000000a1' -H 'Idempotency-Key: pix-123' \
+  -d '{"description":"Pix","postings":[{"account":"bank","amount":1000},{"account":"wallet:ana","amount":-1000}]}'
+# {"entry_id":"…"}   (repetir a chamada devolve o mesmo entry_id)
+```
+
 ## Rodando
 
 ```bash
 make up      # Postgres 16 + pgTAP via docker compose
 make db      # migrações (dbmate) + funções
-make test    # testes pgTAP
+make test    # testes pgTAP (76 casos)
+make api     # API em :8000
+make test-api  # testes de integração (pytest, 14 casos)
+make load    # k6 contra a API
 ```
 
 Requisitos: Docker, [dbmate](https://github.com/amacneil/dbmate) e `pg_prove` (pacote `libtap-parser-sourcehandler-pgtap-perl`).
@@ -109,8 +134,11 @@ Base: **20.158.342 postings** (10 M lançamentos em 12 meses, 1.001 contas, 6,3 
 | Cenário | Comando | Resultado |
 |---|---|---|
 | `post_entry` (transferência entre 2 de 1.000 carteiras) | `pgbench -c 16 -j 4 -T 30 -f bench/post_entry.pgbench` | **1.700 tps**, p50 8,9 ms, p99 19,3 ms, 0 falhas |
-| `balance_at` (carteira e instante aleatórios nas últimas 24 h) | `pgbench -c 8 -j 4 -T 30 -f bench/balance_at.pgbench` | **8.302 tps**, p50 0,88 ms, **p99 2,35 ms** (meta: < 5 ms) |
+| `balance_at` (carteira e instante aleatórios nas últimas 24 h) | `pgbench -c 8 -j 4 -T 30 -f bench/balance_at.pgbench` | **7.700–8.300 tps**, p50 0,88 ms, **p99 2,4–3,0 ms** em 2 rodadas (meta: < 5 ms) |
 | Concorrência: 50 workers × 10 carteiras × 30 s | `python bench/concurrency_test.py` | 25.786 lançamentos, 3.550 recusados por saldo, **0 erros**, 5/5 invariantes ok |
+| API, 300 req/s por 60 s (80% transferências, 20% saldos) | `make load` | 18.000 req, **0 falhas**, transferência p99 **16,9 ms**, saldo p99 8,4 ms (SLO: 150 / 50 ms) |
+| API, 600 req/s | `make load RATE=600` | 0 falhas, mas p99 de 370 ms: SLO estourado (k6, API e Postgres dividindo 4 vCPU) |
+| Conciliação completa do tenant de 20 M | `reconcile_balances()` | 2 min 20 s, 0 divergências (job noturno, não rota quente) |
 
 Por que `balance_at` fica em ~1 ms com 20 M linhas: o snapshot diário limita o delta a um dia, o
 `posted_at` no filtro poda 16 de 17 partições, e o índice covering `(account_id, posted_at) INCLUDE (amount)`
@@ -124,6 +152,10 @@ Append (actual rows=46)
 Execution Time: 0.214 ms
 ```
 
+**Bug achado pelo benchmark:** a primeira conciliação acusou 1.000 carteiras com o snapshot de D-1 zerado.
+O snapshot tinha sido tirado *durante* a carga retroativa e o `ON CONFLICT DO NOTHING` o preservou. A carga
+agora invalida os snapshots do tenant antes de refazê-los (`fix(seed)` no histórico).
+
 O CI roda o teste de concorrência 10× seguidas e um pgbench curto em cada push (resultado no resumo do job).
 
 ## Decisões (ADRs)
@@ -133,6 +165,7 @@ O CI roda o teste de concorrência 10× seguidas e um pgbench curto em cada push
 | [0001](docs/adr/0001-store-money-as-bigint-minor-units.md) | Dinheiro como `bigint` em unidades mínimas |
 | [0002](docs/adr/0002-rls-vs-schema-per-tenant.md) | Multi-tenant com RLS, não schema por tenant |
 | [0003](docs/adr/0003-select-for-update-vs-serializable.md) | `SELECT … FOR UPDATE` ordenado em vez de `SERIALIZABLE` |
+| [0004](docs/adr/0004-thin-api-sqlstate-mapping.md) | API fina: regras no banco, erros por SQLSTATE |
 
 ## Estrutura
 
@@ -141,6 +174,7 @@ db/migrations/   dbmate: schema versionado, cada arquivo com up e down
 db/functions/    funções (CREATE OR REPLACE), aplicadas depois das migrações
 db/tests/        pgTAP
 db/seed/         carga histórica em massa (20 M postings)
-bench/           pgbench, teste de concorrência
+bench/           pgbench, teste de concorrência, k6
+api/             FastAPI + psycopg 3 (pool), testes pytest
 docs/adr/        decisões de arquitetura
 ```
