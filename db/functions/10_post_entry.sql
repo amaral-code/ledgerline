@@ -15,7 +15,11 @@
 --   3. uma moeda só e soma zero (o constraint trigger confere de novo no COMMIT)
 --   4. saldo: as contas são travadas em ordem de account_id (evita deadlock) e o
 --      CHECK de account_balances barra saldo negativo onde não é permitido.
--- idempotency_key: ver 30_idempotency (Semana 3).
+--
+-- idempotency_key (opcional): mesma chave + mesmo payload -> devolve o entry_id
+-- original sem gravar nada; mesma chave + payload diferente -> erro LG409.
+-- Corrida entre duas requisições com a mesma chave: o INSERT ... ON CONFLICT da
+-- segunda espera a primeira terminar; se ela commitou, a segunda lê o resultado.
 CREATE OR REPLACE FUNCTION ledger.post_entry(payload jsonb, idempotency_key text DEFAULT NULL)
 RETURNS uuid
 LANGUAGE plpgsql
@@ -33,7 +37,27 @@ DECLARE
     v_amounts   bigint[];
     v_currs     text[];
     v_missing   text;
+    v_hash      bytea;
+    v_prev      ledger.idempotency_keys;
 BEGIN
+    IF idempotency_key IS NOT NULL THEN
+        v_hash := sha256(convert_to(payload::text, 'UTF8'));   -- jsonb::text já é normalizado
+
+        INSERT INTO ledger.idempotency_keys (tenant_id, key, request_hash, entry_id)
+        VALUES (v_tenant, idempotency_key, v_hash, v_entry)
+        ON CONFLICT (tenant_id, key) DO NOTHING;
+
+        IF NOT FOUND THEN
+            SELECT * INTO v_prev FROM ledger.idempotency_keys
+             WHERE tenant_id = v_tenant AND key = idempotency_key;
+            IF v_prev.request_hash <> v_hash THEN
+                RAISE EXCEPTION 'idempotency key "%" was already used with a different payload', idempotency_key
+                    USING ERRCODE = 'LG409';
+            END IF;
+            RETURN v_prev.entry_id;            -- replay: nada novo é gravado
+        END IF;
+    END IF;
+
     IF jsonb_typeof(payload -> 'postings') IS DISTINCT FROM 'array'
        OR jsonb_array_length(payload -> 'postings') < 2 THEN
         RAISE EXCEPTION 'payload.postings must be an array with at least 2 items'
