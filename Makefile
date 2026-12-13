@@ -5,7 +5,7 @@ DBMATE := dbmate --url "$(DATABASE_URL)" --migrations-dir db/migrations --no-dum
 TEST_URL := $(firstword $(subst ?, ,$(DATABASE_URL)))
 PSQL := psql "$(DATABASE_URL)" -X -q -v ON_ERROR_STOP=1
 
-.PHONY: up down migrate rollback functions db reset test
+.PHONY: up down migrate rollback functions db reset test api test-api load
 
 up:            ## sobe o Postgres 16 e espera ficar saudável
 	docker compose up -d --wait
@@ -33,3 +33,14 @@ test: db       ## testes pgTAP
 maintain:      ## job diário: partições futuras (agende no cron/pg_cron)
 	$(PSQL) -c "SELECT ledger.maintain_postings_partitions(3) AS created" -c "TABLE ledger.postings_partition_health"
 	$(PSQL) -c "SELECT ledger.take_balance_snapshots() AS snapshots"
+
+APP_DATABASE_URL ?= postgres://ledger_api:ledger_api@localhost:5432/ledgerline?sslmode=disable
+
+api:           ## sobe a API em :8000 (uvicorn, 4 workers)
+	cd api && APP_DATABASE_URL="$(APP_DATABASE_URL)" uvicorn ledgerline_api.main:app --port 8000 --workers 4
+
+test-api:      ## testes de integração da API contra o banco local
+	cd api && APP_DATABASE_URL="$(APP_DATABASE_URL)" python -m pytest -q
+
+load:          ## carga k6 na API (precisa de `make api` rodando)
+	K6_NO_USAGE_REPORT=true k6 run -e BASE_URL=http://localhost:8000 bench/k6/transfers.js
