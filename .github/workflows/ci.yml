@@ -45,3 +45,11 @@ jobs:
           docker compose cp bench/post_entry.pgbench postgres:/tmp/post_entry.pgbench
           docker compose exec -T postgres pgbench -U postgres -d ledgerline -n \
             -f /tmp/post_entry.pgbench -c 8 -j 2 -T 15 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Testes de integração da API (pytest)
+        env:
+          APP_DATABASE_URL: postgres://ledger_api:ledger_api@localhost:5432/ledgerline?sslmode=disable
+        run: |
+          psql "$DATABASE_URL" -X -q -c "ALTER ROLE ledger_api PASSWORD 'ledger_api'"
+          pip install -q -r api/requirements.txt ruff
+          ruff check api bench
+          cd api && python -m pytest -q
