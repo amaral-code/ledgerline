@@ -61,6 +61,32 @@ erDiagram
 - `postings` é particionada por mês (`RANGE (posted_at)`).
 - FKs compostas com `tenant_id`: o banco impede que uma linha de um tenant aponte para a conta de outro.
 
+## Usando (SQL)
+
+```sql
+BEGIN;
+SET LOCAL app.tenant_id = '00000000-0000-0000-0000-0000000000a1';
+
+SELECT ledger.post_entry('{
+  "description": "Depósito via Pix",
+  "postings": [
+    {"account": "bank",       "amount":  1000},
+    {"account": "wallet:ana", "amount": -1000}
+  ]
+}');                                   -- débito > 0, crédito < 0, em centavos
+
+SELECT ledger.reverse_entry('<entry_id>');   -- correção só por estorno
+COMMIT;
+```
+
+| Invariante | Quem garante |
+|---|---|
+| Lançamento soma zero, 2+ linhas, uma moeda | `CONSTRAINT TRIGGER` deferido (no `COMMIT`) + validação em `post_entry` |
+| Saldo natural ≥ 0 em contas restritas | `CHECK` em `account_balances`, atualizada por trigger |
+| Sem deadlock em transferências cruzadas | `post_entry` trava saldos em ordem de `account_id` |
+| Nada é editado ou apagado | triggers `BEFORE UPDATE/DELETE/TRUNCATE` |
+| Estorno único | índice único parcial em `journal_entries(reverses)` |
+
 ## Rodando
 
 ```bash
