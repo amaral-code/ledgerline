@@ -32,3 +32,4 @@ test: db       ## testes pgTAP
 
 maintain:      ## job diário: partições futuras (agende no cron/pg_cron)
 	$(PSQL) -c "SELECT ledger.maintain_postings_partitions(3) AS created" -c "TABLE ledger.postings_partition_health"
+	$(PSQL) -c "SELECT ledger.take_balance_snapshots() AS snapshots"
