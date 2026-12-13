@@ -2,6 +2,24 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.0.0] — 2026-12-13 · API e carga
+
+### Adicionado
+- `open_account` (idempotente por `code`): a aplicação não insere contas direto na tabela.
+- Relatórios em SQL: `trial_balance(at)`, `account_statement(account, from, to)` com saldo corrente
+  (`sum() OVER`) e `reconcile_balances()` (saldo e snapshot vs soma dos postings).
+- API FastAPI + psycopg 3 com pool: `POST /accounts`, `POST /entries` (`Idempotency-Key`),
+  `POST /entries/{id}/reverse`, `GET /accounts/{id}/balance?at=`, `GET /accounts/{id}/statement`,
+  `GET /reports/trial-balance`, `GET /reports/reconciliation`.
+- Mapeamento SQLSTATE → HTTP (23514→422, LG409→409, 23505→409, P0002→404, 22023→400, 42501→403).
+- 14 testes de integração (pytest) e 9 casos pgTAP novos (76 no total), ambos no CI, com `ruff`.
+- Cenário k6 com thresholds de p99: 300 req/s, 0 falhas, p99 16,9 ms.
+- ADR 0004: API fina, regras no banco.
+
+### Corrigido
+- A carga retroativa mantinha snapshots tirados durante a carga (achado pela conciliação).
+- Testes pgTAP que liam como superusuário passaram a filtrar pelo tenant do teste.
+
 ## [0.4.0] — 2026-12-13 · Escala
 
 ### Adicionado
