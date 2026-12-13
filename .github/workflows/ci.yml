@@ -1,0 +1,34 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  db:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ledgerline
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/ledgerline?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instala dbmate
+        run: |
+          sudo curl -fsSL -o /usr/local/bin/dbmate \
+            https://github.com/amacneil/dbmate/releases/download/v2.39.0/dbmate-linux-amd64
+          sudo chmod +x /usr/local/bin/dbmate
+      - name: Migrações (up, rollback de tudo, up de novo — prova que são reversíveis)
+        run: |
+          make migrate
+          for _ in db/migrations/*.sql; do make rollback; done
+          make migrate
