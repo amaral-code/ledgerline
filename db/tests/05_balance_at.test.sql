@@ -23,7 +23,7 @@ FROM ts, (VALUES ('aaaaaaaa-0000-0000-0000-000000000001'::uuid, 100),
 SELECT ledger.take_balance_snapshots(d)
 FROM generate_series(date_trunc('day', now()) - interval '8 days', date_trunc('day', now()) - interval '1 day', interval '1 day') d;
 
-SELECT is((SELECT count(DISTINCT as_of)::int FROM ledger.balance_snapshots), 8, '8 snapshots diários gravados');
+SELECT is((SELECT count(DISTINCT as_of)::int FROM ledger.balance_snapshots WHERE tenant_id = '00000000-0000-0000-0000-0000000000a1'), 8, '8 snapshots diários gravados');
 SELECT throws_ok($$SELECT ledger.take_balance_snapshots(now())$$, '22023', NULL,
                  'snapshot "agora" é recusado (transações em voo)');
 

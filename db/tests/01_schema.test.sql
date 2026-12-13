@@ -35,7 +35,7 @@ SELECT throws_ok($$INSERT INTO ledger.accounts (tenant_id, code, name, kind, cur
 INSERT INTO ledger.accounts (tenant_id, code, name, kind, currency)
 VALUES ('00000000-0000-0000-0000-00000000000a', 'wallet', 'Carteira', 'liability', 'BRL'),
        ('00000000-0000-0000-0000-00000000000a', 'cash',   'Caixa',    'asset',     'BRL');
-SELECT is((SELECT normal_sign FROM ledger.accounts WHERE code = 'wallet'), -1::smallint,
+SELECT is((SELECT normal_sign FROM ledger.accounts WHERE code = 'wallet' AND tenant_id = '00000000-0000-0000-0000-00000000000a'), -1::smallint,
           'passivo tem sinal natural -1 (cresce com crédito)');
 
 -- Partição do mês corrente e do próximo existem

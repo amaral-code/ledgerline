@@ -14,7 +14,7 @@ INSERT INTO ledger.accounts (tenant_id, code, name, kind, currency, allow_negati
 SELECT lives_ok(
     $$SELECT ledger.post_entry('{"description":"depósito","postings":[{"account":"bank","amount":1000},{"account":"wallet:ana","amount":-1000}]}')$$,
     'lançamento balanceado é aceito');
-SELECT is((SELECT balance FROM ledger.account_balances JOIN ledger.accounts USING (account_id) WHERE code = 'wallet:ana'),
+SELECT is((SELECT balance FROM ledger.account_balances JOIN ledger.accounts USING (account_id) WHERE code = 'wallet:ana' AND accounts.tenant_id = ledger.current_tenant()),
           -1000::bigint, 'saldo bruto da carteira = -1000 (crédito)');
 
 -- ---------------------------------------------------------------- via post_entry
