@@ -51,7 +51,7 @@ SELECT throws_ok($$
     WITH e AS (INSERT INTO ledger.journal_entries (tenant_id) VALUES (ledger.current_tenant()) RETURNING entry_id)
     INSERT INTO ledger.postings (entry_id, tenant_id, account_id, amount, posted_at)
     SELECT e.entry_id, ledger.current_tenant(), a.account_id, 777, now()
-      FROM e, ledger.accounts a WHERE a.code = 'bank';
+      FROM e, ledger.accounts a WHERE a.code = 'bank' AND a.tenant_id = ledger.current_tenant();
     SET CONSTRAINTS ALL IMMEDIATE$$,
     '23514', NULL, 'INSERT direto desbalanceado é barrado pelo constraint trigger');
 

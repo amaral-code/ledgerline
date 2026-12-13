@@ -1,6 +1,6 @@
 -- Isolamento multi-tenant (RLS) e idempotência, testados com o papel da aplicação.
 BEGIN;
-SELECT plan(16);
+SELECT plan(18);
 
 -- Superusuário prepara dois tenants (superusuário ignora RLS)
 INSERT INTO ledger.accounts (tenant_id, code, name, kind, currency) VALUES
@@ -32,6 +32,9 @@ SET LOCAL app.tenant_id = '00000000-0000-0000-0000-0000000000a1';
 SELECT ledger.post_entry('{"postings":[{"account":"bank","amount":500},{"account":"w","amount":-500}]}', 'pix-001') AS e1 \gset
 
 SELECT is((SELECT count(*)::int FROM ledger.accounts), 2, 'tenant A vê só as 2 contas dele');
+-- Regressão: a checagem deferida roda no COMMIT com o papel da aplicação
+SELECT lives_ok($$SET CONSTRAINTS ALL IMMEDIATE$$, 'checagem deferida passa quando quem commita é app_rw');
+SET CONSTRAINTS ALL DEFERRED;
 SELECT throws_ok($$INSERT INTO ledger.postings (entry_id, tenant_id, account_id, amount, posted_at)
                    VALUES (gen_random_uuid(), ledger.current_tenant(), gen_random_uuid(), 1, now())$$,
                  '42501', NULL, 'INSERT direto em postings é negado à aplicação');
@@ -50,6 +53,18 @@ SELECT throws_ok(format($$SELECT ledger.reverse_entry(%L)$$, :'e1'),
                  'P0002', NULL, 'tenant B não estorna lançamento do tenant A');
 SELECT lives_ok($$SELECT ledger.post_entry('{"postings":[{"account":"bank","amount":10},{"account":"w","amount":-10}]}', 'pix-001')$$,
                 'a mesma chave em outro tenant é independente');
+
+-- Job sem tenant (superusuário): a checagem enxerga as linhas mesmo assim
+RESET ROLE;
+RESET app.tenant_id;
+SELECT lives_ok($$
+    WITH e AS (INSERT INTO ledger.journal_entries (tenant_id, posted_at)
+               VALUES ('00000000-0000-0000-0000-0000000000b2', now()) RETURNING entry_id, posted_at)
+    INSERT INTO ledger.postings (entry_id, tenant_id, account_id, amount, posted_at)
+    SELECT e.entry_id, a.tenant_id, a.account_id, CASE a.code WHEN 'bank' THEN 5 ELSE -5 END, e.posted_at
+      FROM e, ledger.accounts a WHERE a.tenant_id = '00000000-0000-0000-0000-0000000000b2';
+    SET CONSTRAINTS ALL IMMEDIATE$$,
+    'carga sem tenant definido: checagem vê todas as linhas (ledger_checker ignora RLS)');
 
 SELECT * FROM finish();
 ROLLBACK;
