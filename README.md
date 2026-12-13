@@ -86,6 +86,9 @@ COMMIT;
 | Sem deadlock em transferências cruzadas | `post_entry` trava saldos em ordem de `account_id` |
 | Nada é editado ou apagado | triggers `BEFORE UPDATE/DELETE/TRUNCATE` |
 | Estorno único | índice único parcial em `journal_entries(reverses)` |
+| Tenant só vê o que é dele | RLS habilitado **e forçado** em todas as tabelas |
+| App não escreve direto nas tabelas | `app_rw` só tem `SELECT` + `EXECUTE`; funções `SECURITY DEFINER` |
+| Requisição repetida não duplica | `idempotency_keys` com hash do payload (`LG409` se mudar) |
 
 ## Rodando
 
@@ -102,6 +105,7 @@ Requisitos: Docker, [dbmate](https://github.com/amacneil/dbmate) e `pg_prove` (p
 | # | Decisão |
 |---|---------|
 | [0001](docs/adr/0001-store-money-as-bigint-minor-units.md) | Dinheiro como `bigint` em unidades mínimas |
+| [0002](docs/adr/0002-rls-vs-schema-per-tenant.md) | Multi-tenant com RLS, não schema por tenant |
 
 ## Estrutura
 

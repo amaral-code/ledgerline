@@ -2,6 +2,16 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: [SemVer](https://semver.org/lang/pt-BR/).
 
+## [0.3.0] — 2026-12-13 · Multi-tenant e idempotência
+
+### Adicionado
+- Row-Level Security (habilitado e forçado) em todas as tabelas, com o tenant vindo de `SET LOCAL app.tenant_id`.
+- Papéis `ledger_owner` (dono, sem BYPASSRLS), `app_rw` (só SELECT e EXECUTE) e `ledger_api` (login).
+- `post_entry` e `reverse_entry` como `SECURITY DEFINER` com `search_path` fixo.
+- `idempotency_keys`: mesma chave e mesmo payload devolvem o mesmo lançamento; payload diferente dá erro `LG409`.
+- Testes pgTAP rodando como `app_rw` (16 casos).
+- ADR 0002: RLS em vez de schema por tenant.
+
 ## [0.2.0] — 2026-12-13 · Invariantes
 
 ### Adicionado
