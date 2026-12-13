@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from conftest import deposit
 
@@ -84,7 +84,7 @@ def test_unknown_account_is_404(client, tenant):
 
 
 def test_balance_at_past_instant(client, tenant):
-    before = datetime.now(timezone.utc) - timedelta(seconds=1)
+    before = datetime.now(UTC) - timedelta(seconds=1)
     deposit(client, tenant, "wallet:ana", 300)
     assert balance(client, tenant, "wallet:ana", at=before.isoformat()) == 0
     assert balance(client, tenant, "wallet:ana") == 300
@@ -106,7 +106,7 @@ def test_trial_balance_balances(client, tenant):
 
 
 def test_statement_running_balance(client, tenant):
-    start = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+    start = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
     for amount in (100, 200, 300):
         deposit(client, tenant, "wallet:ana", amount)
     r = client.get(f"/accounts/{tenant['ids']['wallet:ana']}/statement",

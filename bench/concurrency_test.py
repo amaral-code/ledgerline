@@ -131,7 +131,10 @@ def main() -> int:
     elapsed = time.monotonic() - t0
 
     lat = sorted(stats["latencies"])
-    p = lambda q: lat[min(len(lat) - 1, int(q * len(lat)))] if lat else float("nan")
+
+    def p(q: float) -> float:
+        return lat[min(len(lat) - 1, int(q * len(lat)))] if lat else float("nan")
+
     print(f"{args.workers} workers × {args.accounts} contas × {elapsed:.0f}s (tenant {tenant})")
     print(f"  lançados={stats['ok']}  recusados_sem_saldo={stats['rejected']}  erros={stats['errors']}")
     print(f"  throughput={stats['ok'] / elapsed:.0f} lanç/s  p50={statistics.median(lat):.1f}ms  "
