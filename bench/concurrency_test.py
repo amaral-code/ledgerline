@@ -27,7 +27,7 @@ from pathlib import Path
 import psycopg
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from db import run_in_tx  # noqa: E402
+from db import run_in_tx
 
 DEPOSIT = 100_000  # R$ 1.000,00 por carteira
 
@@ -36,17 +36,11 @@ def setup(dsn: str, tenant: str, n_accounts: int) -> list[str]:
     wallets = [f"wallet:{i:02d}" for i in range(n_accounts)]
     with psycopg.connect(dsn, autocommit=True) as conn:
         conn.execute("SET ROLE app_rw")  # nem o setup escreve direto nas tabelas
-        conn.execute("RESET ROLE")       # ...exceto contas, que não têm função pública ainda
         with conn.transaction():
             conn.execute("SELECT set_config('app.tenant_id', %s, true)", (tenant,))
-            conn.execute(
-                "INSERT INTO ledger.accounts (tenant_id, code, name, kind, currency, allow_negative) "
-                "VALUES (%s, 'bank', 'Banco', 'asset', 'BRL', false)", (tenant,))
+            conn.execute("SELECT ledger.open_account('bank', 'Banco', 'asset', 'BRL')")
             for w in wallets:
-                conn.execute(
-                    "INSERT INTO ledger.accounts (tenant_id, code, name, kind, currency) "
-                    "VALUES (%s, %s, %s, 'liability', 'BRL')", (tenant, w, w))
-        conn.execute("SET ROLE app_rw")
+                conn.execute("SELECT ledger.open_account(%s, %s, 'liability', 'BRL')", (w, w))
         for w in wallets:
             payload = {"description": f"depósito inicial {w}",
                        "postings": [{"account": "bank", "amount": DEPOSIT},
@@ -70,7 +64,7 @@ def worker(dsn: str, tenant: str, wallets: list[str], deadline: float, stats: di
                                                {"account": dst, "amount": -amount}]})
             t0 = time.perf_counter()
             try:
-                run_in_tx(conn, tenant, lambda c: c.execute("SELECT ledger.post_entry(%s::jsonb)", (payload,)))
+                run_in_tx(conn, tenant, lambda c, p=payload: c.execute("SELECT ledger.post_entry(%s::jsonb)", (p,)))
                 ok += 1
             except psycopg.errors.CheckViolation:
                 rejected += 1          # saldo insuficiente: comportamento esperado
@@ -137,7 +131,7 @@ def main() -> int:
     elapsed = time.monotonic() - t0
 
     lat = sorted(stats["latencies"])
-    p = lambda q: lat[min(len(lat) - 1, int(q * len(lat)))] if lat else float("nan")  # noqa: E731
+    p = lambda q: lat[min(len(lat) - 1, int(q * len(lat)))] if lat else float("nan")
     print(f"{args.workers} workers × {args.accounts} contas × {elapsed:.0f}s (tenant {tenant})")
     print(f"  lançados={stats['ok']}  recusados_sem_saldo={stats['rejected']}  erros={stats['errors']}")
     print(f"  throughput={stats['ok'] / elapsed:.0f} lanç/s  p50={statistics.median(lat):.1f}ms  "
