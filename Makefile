@@ -29,3 +29,6 @@ reset:         ## apaga e recria o banco do zero
 
 test: db       ## testes pgTAP
 	pg_prove --dbname "$(TEST_URL)" --ext .sql -r db/tests
+
+maintain:      ## job diário: partições futuras (agende no cron/pg_cron)
+	$(PSQL) -c "SELECT ledger.maintain_postings_partitions(3) AS created" -c "TABLE ledger.postings_partition_health"
