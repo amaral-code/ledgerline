@@ -58,7 +58,11 @@ WHERE b.account_id = s.account_id;
 VACUUM (ANALYZE) ledger.postings;
 VACUUM (ANALYZE) ledger.journal_entries;
 
--- Snapshots diários do último ano (incrementais)
+-- Snapshots diários do último ano (incrementais).
+-- A carga grava no PASSADO: qualquer snapshot do tenant tirado antes (ou durante) dela
+-- ficou desatualizado e o ON CONFLICT DO NOTHING o manteria. Invalida e refaz.
+-- (achado pelo ledger.reconcile_balances(): 1.000 carteiras com snapshot de D-1 = 0)
+DELETE FROM ledger.balance_snapshots WHERE tenant_id = :tenant::uuid;
 SELECT sum(ledger.take_balance_snapshots(d)) AS snapshots
 FROM generate_series(date_trunc('day', now()) - interval '365 days', date_trunc('day', now()) - interval '1 day', interval '1 day') d;
 
