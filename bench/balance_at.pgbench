@@ -1,0 +1,9 @@
+-- Leitura de saldo histórico de uma carteira aleatória num instante aleatório das últimas 24h.
+\set w random(0, 999)
+\set secs random(0, 86400)
+BEGIN;
+SET LOCAL ROLE app_rw;
+SELECT set_config('app.tenant_id', 'b0000000-0000-0000-0000-00000000be0c', true);
+SELECT ledger.balance_at(account_id, now() - make_interval(secs => :secs))
+  FROM ledger.accounts WHERE code = 'w:' || :w;
+END;

@@ -1,0 +1,10 @@
+-- Uma transferência entre duas carteiras aleatórias (de 1.000), pelo papel da aplicação.
+\set src random(0, 999)
+\set dst (:src + random(1, 999)) % 1000
+\set amount random(1, 500)
+BEGIN;
+SET LOCAL ROLE app_rw;
+SELECT set_config('app.tenant_id', 'b0000000-0000-0000-0000-00000000be0c', true);
+SELECT ledger.post_entry(('{"postings":[{"account":"w:' || :src || '","amount":' || :amount ||
+                          '},{"account":"w:' || :dst || '","amount":-' || :amount || '}]}')::jsonb);
+END;
