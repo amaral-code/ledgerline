@@ -100,12 +100,39 @@ make test    # testes pgTAP
 
 Requisitos: Docker, [dbmate](https://github.com/amacneil/dbmate) e `pg_prove` (pacote `libtap-parser-sourcehandler-pgtap-perl`).
 
+## Benchmarks
+
+Máquina: 4 vCPU, 15 GB RAM, Postgres 16 local, `synchronous_commit=on`.
+Base: **20.158.342 postings** (10 M lançamentos em 12 meses, 1.001 contas, 6,3 GB) carregados por
+[`db/seed/load_history.sql`](db/seed/load_history.sql), mais 392 mil snapshots diários.
+
+| Cenário | Comando | Resultado |
+|---|---|---|
+| `post_entry` (transferência entre 2 de 1.000 carteiras) | `pgbench -c 16 -j 4 -T 30 -f bench/post_entry.pgbench` | **1.700 tps**, p50 8,9 ms, p99 19,3 ms, 0 falhas |
+| `balance_at` (carteira e instante aleatórios nas últimas 24 h) | `pgbench -c 8 -j 4 -T 30 -f bench/balance_at.pgbench` | **8.302 tps**, p50 0,88 ms, **p99 2,35 ms** (meta: < 5 ms) |
+| Concorrência: 50 workers × 10 carteiras × 30 s | `python bench/concurrency_test.py` | 25.786 lançamentos, 3.550 recusados por saldo, **0 erros**, 5/5 invariantes ok |
+
+Por que `balance_at` fica em ~1 ms com 20 M linhas: o snapshot diário limita o delta a um dia, o
+`posted_at` no filtro poda 16 de 17 partições, e o índice covering `(account_id, posted_at) INCLUDE (amount)`
+responde com **Index Only Scan** (0 heap fetches):
+
+```
+Append (actual rows=46)
+  Subplans Removed: 16
+  ->  Index Only Scan using postings_2026_12_account_id_posted_at_amount_idx
+        Heap Fetches: 0
+Execution Time: 0.214 ms
+```
+
+O CI roda o teste de concorrência 10× seguidas e um pgbench curto em cada push (resultado no resumo do job).
+
 ## Decisões (ADRs)
 
 | # | Decisão |
 |---|---------|
 | [0001](docs/adr/0001-store-money-as-bigint-minor-units.md) | Dinheiro como `bigint` em unidades mínimas |
 | [0002](docs/adr/0002-rls-vs-schema-per-tenant.md) | Multi-tenant com RLS, não schema por tenant |
+| [0003](docs/adr/0003-select-for-update-vs-serializable.md) | `SELECT … FOR UPDATE` ordenado em vez de `SERIALIZABLE` |
 
 ## Estrutura
 
@@ -113,5 +140,7 @@ Requisitos: Docker, [dbmate](https://github.com/amacneil/dbmate) e `pg_prove` (p
 db/migrations/   dbmate: schema versionado, cada arquivo com up e down
 db/functions/    funções (CREATE OR REPLACE), aplicadas depois das migrações
 db/tests/        pgTAP
+db/seed/         carga histórica em massa (20 M postings)
+bench/           pgbench, teste de concorrência
 docs/adr/        decisões de arquitetura
 ```
