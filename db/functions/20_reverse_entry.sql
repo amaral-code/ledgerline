@@ -6,6 +6,10 @@
 CREATE OR REPLACE FUNCTION ledger.reverse_entry(p_entry_id uuid, p_description text DEFAULT NULL)
 RETURNS uuid
 LANGUAGE plpgsql
+-- Roda como ledger_owner (dono das tabelas, sujeito a FORCE RLS): a aplicação
+-- não tem INSERT nas tabelas, só EXECUTE aqui. search_path fixo contra hijack.
+SECURITY DEFINER
+SET search_path = pg_catalog, ledger, pg_temp
 AS $$
 DECLARE
     v_tenant   uuid := ledger.current_tenant();
@@ -50,3 +54,7 @@ BEGIN
 END $$;
 
 COMMENT ON FUNCTION ledger.reverse_entry(uuid, text) IS 'Cria o lançamento espelho; retorna o entry_id do estorno';
+
+ALTER FUNCTION ledger.reverse_entry(uuid, text) OWNER TO ledger_owner;
+REVOKE ALL ON FUNCTION ledger.reverse_entry(uuid, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION ledger.reverse_entry(uuid, text) TO app_rw;

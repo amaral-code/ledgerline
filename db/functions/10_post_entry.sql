@@ -19,6 +19,10 @@
 CREATE OR REPLACE FUNCTION ledger.post_entry(payload jsonb, idempotency_key text DEFAULT NULL)
 RETURNS uuid
 LANGUAGE plpgsql
+-- Roda como ledger_owner (dono das tabelas, sujeito a FORCE RLS): a aplicação
+-- não tem INSERT nas tabelas, só EXECUTE aqui. search_path fixo contra hijack.
+SECURITY DEFINER
+SET search_path = pg_catalog, ledger, pg_temp
 AS $$
 DECLARE
     v_tenant    uuid := ledger.current_tenant();
@@ -92,3 +96,7 @@ BEGIN
 END $$;
 
 COMMENT ON FUNCTION ledger.post_entry(jsonb, text) IS 'Grava um lançamento balanceado; retorna entry_id';
+
+ALTER FUNCTION ledger.post_entry(jsonb, text) OWNER TO ledger_owner;
+REVOKE ALL ON FUNCTION ledger.post_entry(jsonb, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION ledger.post_entry(jsonb, text) TO app_rw;

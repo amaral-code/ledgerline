@@ -15,3 +15,7 @@ BEGIN
 END $$;
 
 COMMENT ON FUNCTION ledger.current_tenant() IS 'uuid do tenant em app.tenant_id; erro 42501 se ausente';
+
+ALTER FUNCTION ledger.current_tenant() OWNER TO ledger_owner;
+REVOKE ALL ON FUNCTION ledger.current_tenant() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION ledger.current_tenant() TO app_rw;
