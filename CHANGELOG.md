@@ -2,6 +2,24 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: [SemVer](https://semver.org/lang/pt-BR/).
 
+## [0.4.0] — 2026-12-13 · Escala
+
+### Adicionado
+- Manutenção de partições (`maintain_postings_partitions`, view `postings_partition_health`) e `make maintain`.
+- `balance_snapshots` + `balance_at(account, ts)`: snapshot diário + delta.
+- Índice covering `(account_id, posted_at) INCLUDE (amount)` por partição.
+- `postings.posted_at` herdado do lançamento (FK composta): a checagem de balanceamento poda partições.
+- Papel `ledger_checker` (BYPASSRLS, NOLOGIN) dono das funções de trigger.
+- `run_in_tx` com retry de `40001`/`40P01`, teste de concorrência e cenários pgbench.
+- Carga histórica de 20 M postings (`db/seed/load_history.sql`).
+- ADR 0003: `SELECT … FOR UPDATE` ordenado em vez de `SERIALIZABLE`.
+
+### Corrigido
+- Checagem deferida falhava no `COMMIT` com `permission denied` quando a transação rodava como `app_rw` (achado pelo teste de concorrência).
+
+### Desempenho
+- `post_entry`: 1.700 tps (p99 19 ms); `balance_at`: p99 2,35 ms com 20 M postings.
+
 ## [0.3.0] — 2026-12-13 · Multi-tenant e idempotência
 
 ### Adicionado
