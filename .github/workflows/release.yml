@@ -1,0 +1,39 @@
+name: release
+# Cria a tag e a GitHub Release de uma versão, com as notas da seção dela no CHANGELOG.md.
+#   Actions -> release -> Run workflow: versão (ex. 1.0.0) e, opcional, o commit da versão.
+on:
+  workflow_dispatch:
+    inputs:
+      versao:
+        description: "versão do CHANGELOG, sem o v (ex.: 1.0.0)"
+        required: true
+      commit:
+        description: "commit da versão (vazio = último da main)"
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      VERSAO: ${{ inputs.versao }}
+      ALVO: ${{ inputs.commit || github.sha }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: validar entrada
+        run: |
+          [[ $VERSAO =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "versão inválida: $VERSAO"; exit 1; }
+          ALVO=$(git rev-parse --verify "$ALVO^{commit}")
+          echo "ALVO=$ALVO" >> "$GITHUB_ENV"
+      - name: notas da versão no CHANGELOG
+        run: |
+          awk -v v="$VERSAO" '/^## \[/ { dentro = index($0, "## [" v "]") == 1; next } dentro' CHANGELOG.md > notas.md
+          [ -s notas.md ] || { echo "a versão $VERSAO não está no CHANGELOG.md"; exit 1; }
+          sub=$(grep -m1 "^## \[$VERSAO\]" CHANGELOG.md | sed -n 's/.*· *//p')
+          echo "TITULO=v$VERSAO${sub:+ · $sub}" >> "$GITHUB_ENV"
+      - name: tag e release
+        run: gh release create "v$VERSAO" --target "$ALVO" --title "$TITULO" --notes-file notas.md
