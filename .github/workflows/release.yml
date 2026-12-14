@@ -35,5 +35,11 @@ jobs:
           [ -s notas.md ] || { echo "a versão $VERSAO não está no CHANGELOG.md"; exit 1; }
           sub=$(grep -m1 "^## \[$VERSAO\]" CHANGELOG.md | sed -n 's/.*· *//p')
           echo "TITULO=v$VERSAO${sub:+ · $sub}" >> "$GITHUB_ENV"
-      - name: tag e release
-        run: gh release create "v$VERSAO" --target "$ALVO" --title "$TITULO" --notes-file notas.md
+      - name: tag
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "v$VERSAO" "$ALVO" -m "v$VERSAO"
+          git push origin "v$VERSAO"
+      - name: release
+        run: gh release create "v$VERSAO" --verify-tag --title "$TITULO" --notes-file notas.md
