@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Postgres 16 + pgTAP (mesma imagem do docker compose local)
-        run: docker compose up -d --build --wait
+        run: docker compose up -d --build --wait postgres
       - name: Instala dbmate e pg_prove
         run: |
           sudo curl -fsSL -o /usr/local/bin/dbmate \
@@ -53,3 +53,16 @@ jobs:
           pip install -q -r api/requirements.txt "ruff==0.16.9"
           ruff check api bench
           cd api && python -m pytest -q
+
+  # O que quem clona o repo vê: um comando sobe banco + migrações + API, e o tour confere as garantias.
+  stack:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker compose up (postgres → migrate → api)
+        run: docker compose up -d --build --wait
+      - name: Tour da API com status esperados
+        run: ./bench/demo.sh | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Logs em caso de falha
+        if: failure()
+        run: docker compose logs

@@ -5,10 +5,16 @@ DBMATE := dbmate --url "$(DATABASE_URL)" --migrations-dir db/migrations --no-dum
 TEST_URL := $(firstword $(subst ?, ,$(DATABASE_URL)))
 PSQL := psql "$(DATABASE_URL)" -X -q -v ON_ERROR_STOP=1
 
-.PHONY: up down migrate rollback functions db reset test api test-api load
+.PHONY: stack demo up down migrate rollback functions db reset test api test-api load
 
-up:            ## sobe o Postgres 16 e espera ficar saudável
-	docker compose up -d --wait
+stack:         ## sobe tudo (postgres + migrações + API em :8000) só com Docker
+	docker compose up -d --build --wait
+
+demo:          ## tour da API conferindo as garantias (precisa de `make stack`)
+	./bench/demo.sh
+
+up:            ## só o Postgres 16 (para desenvolver com dbmate local)
+	docker compose up -d --build --wait postgres
 
 down:
 	docker compose down -v
