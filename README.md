@@ -1,5 +1,7 @@
 # Ledgerline
 
+[![ci](https://github.com/amaral-code/ledgerline/actions/workflows/ci.yml/badge.svg)](https://github.com/amaral-code/ledgerline/actions/workflows/ci.yml)
+
 **Ledger de partidas dobradas em PostgreSQL: as invariantes são garantidas pelo banco.**
 
 Um ledger é o coração de qualquer fintech: contas, lançamentos e saldos que nunca podem ficar errados.
@@ -12,6 +14,61 @@ Aqui **o próprio PostgreSQL** garante que:
 - nada é apagado ou editado: correção só por estorno.
 
 A API é fina de propósito. Toda regra crítica mora em SQL e é provada com testes pgTAP.
+
+## Em 1 minuto (só precisa de Docker)
+
+```bash
+git clone https://github.com/amaral-code/ledgerline && cd ledgerline
+make stack   # docker compose: postgres → migrações → API em http://localhost:8000 (docs em /docs)
+make demo    # tour pela API: cada garantia do banco aparecendo como status HTTP
+```
+
+<details><summary>Saída do <code>make demo</code> (a mesma que o CI confere a cada push)</summary>
+
+```
+▶ Plano de contas do tenant 07b04e87…
+  HTTP 201  {"account_id":"35bcbdaf…","code":"bank"}
+  HTTP 201  {"account_id":"76ce9408…","code":"wallet:ana"}
+  HTTP 201  {"account_id":"22dff697…","code":"wallet:bia"}
+  HTTP 201  {"account_id":"4c5434c6…","code":"fees"}
+
+▶ Depósito de R$ 100,00 na Ana, com Idempotency-Key
+  HTTP 201  {"entry_id":"063b1903…"}
+
+▶ Mesma requisição de novo (retry do cliente): devolve o MESMO entry_id, nada duplica
+  HTTP 201  {"entry_id":"063b1903…"}
+
+▶ Mesma chave com outro valor: 409
+  HTTP 409  {"error":{"sqlstate":"LG409","message":"idempotency key \"pix-001\" was already used with a different payload"}}
+
+▶ Lançamento desbalanceado (débito 100, crédito 99): 422, vindo do banco
+  HTTP 422  {"error":{"sqlstate":"23514","message":"entry is unbalanced (sum = 1)"}}
+
+▶ Transferência maior que o saldo: 422 (CHECK em account_balances)
+  HTTP 422  {"error":{"sqlstate":"23514","message":"new row for relation \"account_balances\" violates check constraint \"account_balances_no_negative\""}}
+
+▶ Transferência válida de R$ 30,00 + tarifa de R$ 1,00
+  HTTP 201  {"entry_id":"801541d9…"}
+
+▶ Saldo da Ana
+  HTTP 200  {"account_id":"76ce9408…","at":"2026-12-14T02:11:26.253488+00:00","balance":6900}
+
+▶ Estorno da transferência, e tentativa de estornar de novo
+  HTTP 201  {"entry_id":"18f06765…","reverses":"801541d9…"}
+  HTTP 409  {"error":{"sqlstate":"23505","message":"entry 801541d9… was already reversed"}}
+
+▶ Outro tenant tentando ler a conta da Ana: 404 (RLS)
+  HTTP 404  {"error":{"sqlstate":"P0002","message":"account 76ce9408… not found"}}
+
+▶ Balancete: débitos = créditos
+  HTTP 200  {"accounts":[{"account_id":"35bcbdaf…","code":"bank","kind":"asset","currency":"BRL","debit":10000,"credit":0},{"account_id":"76ce9408…","code":"wallet:ana","kind":"liability","currency":"BRL","debit":0,"credit":10000}],"totals":{"BRL":{"debit":10000,"credit":10000}}}
+
+▶ Conciliação: saldos materializados = soma dos lançamentos
+  HTTP 200  {"ok":true,"divergences":[]}
+
+✓ todas as garantias conferidas
+```
+</details>
 
 ## Arquitetura
 
@@ -112,10 +169,10 @@ curl -s -X POST localhost:8000/entries \
 # {"entry_id":"…"}   (repetir a chamada devolve o mesmo entry_id)
 ```
 
-## Rodando
+## Rodando (desenvolvimento)
 
 ```bash
-make up      # Postgres 16 + pgTAP via docker compose
+make up      # só o Postgres 16 + pgTAP via docker compose
 make db      # migrações (dbmate) + funções
 make test    # testes pgTAP (76 casos)
 make api     # API em :8000
