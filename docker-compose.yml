@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: ledgerline
     ports:
-      - "5432:5432"
+      - "${PG_PORT:-5432}:5432"
     # Parâmetros fixos para benchmarks comparáveis
     command: >
       postgres
@@ -20,5 +20,31 @@ services:
       retries: 30
     volumes:
       - pgdata:/var/lib/postgresql/data
+
+  # one-shot: migrações + funções; a API só sobe depois que ele termina com sucesso
+  migrate:
+    build:
+      context: .
+      dockerfile: docker/tools/Dockerfile
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/ledgerline?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build: api
+    environment:
+      APP_DATABASE_URL: postgres://ledger_api:ledger_api@postgres:5432/ledgerline?sslmode=disable
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      interval: 3s
+      retries: 20
+
 volumes:
   pgdata:

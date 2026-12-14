@@ -1,0 +1,5 @@
+.git
+api
+bench
+docs
+**/__pycache__
